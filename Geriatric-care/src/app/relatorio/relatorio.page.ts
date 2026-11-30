@@ -244,6 +244,35 @@ private criarImagemGraficoPDF(
   }
 }
 
+private prepararInicioSecao(
+  doc: jsPDF,
+  startY: number,
+  alturaMinima: number
+): number {
+  const alturaPagina = doc.internal.pageSize.getHeight();
+  const margemInferior = 14;
+
+  if (startY + alturaMinima > alturaPagina - margemInferior) {
+    doc.addPage();
+    return 20;
+  }
+
+  return startY;
+}
+
+private adicionarTituloSecao(
+  doc: jsPDF,
+  titulo: string,
+  y: number
+): number {
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(14);
+  doc.text(titulo, 14, y);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(11);
+  return y + 9;
+}
+
 private adicionarTabelaTestesBasais(
   doc: jsPDF,
   testesBasais: TesteBasalRelatorio[],
@@ -259,8 +288,15 @@ private adicionarTabelaTestesBasais(
     3: 'Exercício intenso'
   };
 
+  const y = this.prepararInicioSecao(doc, startY, 42);
+  const inicioTabela = this.adicionarTituloSecao(
+    doc,
+    'Resultados dos testes basais',
+    y
+  );
+
   autoTable(doc, {
-    startY,
+    startY: inicioTabela,
     head: [['Teste basal', 'Média BPM']],
     body: testesBasais.map(teste => [
       tipos[teste.cd_tipo] ?? '-',
@@ -297,22 +333,16 @@ private adicionarTabelaBatimentosElevados(
   total: number,
   startY: number
 ): number {
-  const alturaPagina = doc.internal.pageSize.getHeight();
-  const margemInferior = 14;
-  let y = startY;
-
-  if (y + 30 > alturaPagina - margemInferior) {
-    doc.addPage();
-    y = 20;
-  }
-
-  doc.setFontSize(14);
-  doc.text('Ocorrências acima de 100 BPM', 14, y);
-  doc.setFontSize(11);
-  doc.text(`Total de registros: ${total}`, 14, y + 7);
+  const y = this.prepararInicioSecao(doc, startY, 52);
+  const inicioConteudo = this.adicionarTituloSecao(
+    doc,
+    'Ocorrências de batimentos acima de 100 BPM',
+    y
+  );
+  doc.text(`Total de registros: ${total}`, 14, inicioConteudo);
 
   autoTable(doc, {
-    startY: y + 12,
+    startY: inicioConteudo + 5,
     head: [['Data', 'Horário', 'Batimentos (BPM)']],
     body: batimentosElevados.map(registro => [
       registro.data,
@@ -352,19 +382,35 @@ private criarDocumentoRelatorio(
 
   doc.setFontSize(20);
   doc.text('Relatório BPM', 14, 20);
+  const inicioIdentificacao = this.adicionarTituloSecao(
+    doc,
+    'Identificação do paciente e cuidador',
+    32
+  );
   doc.setFontSize(12);
-  doc.text(`Paciente: ${paciente}`, 14, 35);
-  doc.text(`Cuidador: ${cuidador}`, 14, 45);
+  doc.text(`Paciente: ${paciente}`, 14, inicioIdentificacao + 1);
+  doc.text(`Cuidador: ${cuidador}`, 14, inicioIdentificacao + 11);
   doc.text(
     `Período: ${this.formatarData(dataInicial)} a ${this.formatarData(dataFinal)}`,
     14,
-    55
+    inicioIdentificacao + 21
   );
 
-  let y = this.adicionarTabelaTestesBasais(doc, testesBasais, 65);
+  let y = this.adicionarTabelaTestesBasais(
+    doc,
+    testesBasais,
+    inicioIdentificacao + 33
+  );
+
+  y = this.prepararInicioSecao(doc, y, 42);
+  const inicioResumoDiario = this.adicionarTituloSecao(
+    doc,
+    'Resumo diário dos batimentos cardíacos',
+    y
+  );
 
   autoTable(doc, {
-    startY: y,
+    startY: inicioResumoDiario,
     head: [['Data', 'Média', 'Máximo', 'Mínimo']],
     body: dados.map(item => [
       item.data ?? '-',
