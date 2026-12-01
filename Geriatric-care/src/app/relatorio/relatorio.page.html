@@ -6,7 +6,9 @@
 
 <ion-content [fullscreen]="true" class="ion-padding">
 
- 
+  <ion-text color="danger" *ngIf="erroCarregamento">
+    <p role="alert">{{ erroCarregamento }}</p>
+  </ion-text>
 
   <!-- CARD MÉDIA -->
   <ion-card>
@@ -40,6 +42,10 @@
 
 </tr>
 
+        <tr *ngIf="resumoDiario.length === 0">
+          <td colspan="4">Nenhum dado disponível.</td>
+        </tr>
+
       </table>
 
     </ion-card-content>
@@ -57,7 +63,7 @@
 
     <ion-card-content>
 
-      <canvas id="graficoDia"></canvas>
+      <canvas id="graficoDia" #graficoDiaCanvas></canvas>
 
     </ion-card-content>
 
@@ -74,7 +80,7 @@
 
     <ion-card-content>
 
-      <canvas id="graficoSemana"></canvas>
+      <canvas id="graficoSemana" #graficoSemanaCanvas></canvas>
 
     </ion-card-content>
 

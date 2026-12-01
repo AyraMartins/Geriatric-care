@@ -1,8 +1,9 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, ElementRef, OnInit, ViewChild } from '@angular/core';
 import { IonicModule } from '@ionic/angular';
 import { HttpClient } from '@angular/common/http';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { Capacitor } from '@capacitor/core';
 import {
   Filesystem,
   Directory
@@ -83,6 +84,16 @@ export class RelatorioPage implements OnInit {
 
   graficoDia: any;
   graficoSemana: any;
+  erroCarregamento = '';
+
+  @ViewChild('graficoDiaCanvas') graficoDiaCanvas?: ElementRef<HTMLCanvasElement>;
+  @ViewChild('graficoSemanaCanvas') graficoSemanaCanvas?: ElementRef<HTMLCanvasElement>;
+
+  private graficoDiaLabels: any[] = [];
+  private graficoDiaMedias: any[] = [];
+  private graficoSemanaLabels: any[] = [];
+  private graficoSemanaMedias: any[] = [];
+  private graficosVisiveis = false;
 
   cdPaciente: number | null = null;
   enviandoEmail = false;
@@ -103,19 +114,63 @@ export class RelatorioPage implements OnInit {
     this.aplicarTemaSalvo();
 
     const id = localStorage.getItem('cd_paciente');
-    if (!id) return;
+    const cdPaciente = Number(id);
+    if (Number.isInteger(cdPaciente) && cdPaciente > 0) {
+      this.cdPaciente = cdPaciente;
+      this.carregarDadosPaciente();
+      return;
+    }
 
-    this.cdPaciente = Number(id);
+    const cdCuidador = localStorage.getItem('cd_cuidador');
+    if (!cdCuidador) {
+      this.erroCarregamento = 'Faça login novamente para carregar os dados do paciente.';
+      return;
+    }
 
-    this.buscarDadosPessoa();
-    this.buscarResumoDiario();
-    this.buscarGraficoDia();
-    this.buscarGraficoSemana();
+    this.http.get<any>(
+      `https://geriatric-care.onrender.com/paciente-cuidador/${cdCuidador}`
+    ).subscribe({
+      next: res => {
+        const paciente = Array.isArray(res) ? res[0] : res;
+        const pacienteId = Number(paciente?.cd_paciente);
+        if (!Number.isInteger(pacienteId) || pacienteId <= 0) {
+          this.erroCarregamento = 'Não foi possível localizar o paciente deste cuidador.';
+          return;
+        }
+
+        this.cdPaciente = pacienteId;
+        localStorage.setItem('cd_paciente', String(pacienteId));
+        this.carregarDadosPaciente();
+      },
+      error: () => {
+        this.erroCarregamento = 'Não foi possível localizar o paciente. Verifique sua conexão e tente novamente.';
+      }
+    });
   }
 
   ionViewWillEnter() {
     this.aplicarTemaSalvo();
-    this.atualizarTemaGraficos();
+  }
+
+  ionViewDidEnter() {
+    this.graficosVisiveis = true;
+    requestAnimationFrame(() => {
+      if (!this.graficosVisiveis) return;
+      this.criarGraficoDia(this.graficoDiaLabels, this.graficoDiaMedias);
+      this.criarGraficoSemana(this.graficoSemanaLabels, this.graficoSemanaMedias);
+      this.atualizarTemaGraficos();
+    });
+  }
+
+  ionViewWillLeave() {
+    this.graficosVisiveis = false;
+  }
+
+  private carregarDadosPaciente() {
+    this.buscarDadosPessoa();
+    this.buscarResumoDiario();
+    this.buscarGraficoDia();
+    this.buscarGraficoSemana();
   }
 
   private aplicarTemaSalvo() {
@@ -138,6 +193,8 @@ export class RelatorioPage implements OnInit {
         const data = Array.isArray(res) ? res[0] : res;
         this.nomePaciente = data?.nm_paciente ?? '-';
         this.nomeCuidador = data?.nm_cuidador ?? '-';
+      }, () => {
+        this.erroCarregamento = 'Não foi possível carregar os dados do paciente. Verifique sua conexão.';
       });
   }
 
@@ -145,6 +202,8 @@ export class RelatorioPage implements OnInit {
     this.http.get<any>(`https://geriatric-care.onrender.com/resumo-diario/${this.cdPaciente}`)
       .subscribe(res => {
         this.resumoDiario = Array.isArray(res) ? res : (res?.data ?? []);
+      }, () => {
+        this.erroCarregamento = 'Não foi possível carregar o resumo diário. Verifique sua conexão.';
       });
   }
 
@@ -497,18 +556,24 @@ private adicionarGraficoPDF(
 
         const data = Array.isArray(res) ? res : (res?.data ?? []);
 
-        const labels = data.map((x: any) => `${x.hora}h`);
-        const medias = data.map((x: any) => x.media);
-
-        this.criarGraficoDia(labels, medias);
+        this.graficoDiaLabels = data.map((x: any) => `${x.hora}h`);
+        this.graficoDiaMedias = data.map((x: any) => x.media);
+        if (this.graficosVisiveis) {
+          this.criarGraficoDia(this.graficoDiaLabels, this.graficoDiaMedias);
+        }
+      }, () => {
+        this.erroCarregamento = 'Não foi possível carregar o gráfico diário. Verifique sua conexão.';
       });
   }
 
   criarGraficoDia(labels: any[], medias: any[]) {
+    const canvas = this.graficoDiaCanvas?.nativeElement;
+    if (!canvas) return;
 
     const t = this.tema();
+    this.graficoDia?.destroy();
 
-    this.graficoDia = new Chart('graficoDia', {
+    this.graficoDia = new Chart(canvas, {
       type: 'line',
       data: {
         labels,
@@ -566,18 +631,24 @@ private adicionarGraficoPDF(
 
         const data = Array.isArray(res) ? res : (res?.data ?? []);
 
-        const labels = data.map((x: any) => x.dia);
-        const medias = data.map((x: any) => x.media);
-
-        this.criarGraficoSemana(labels, medias);
+        this.graficoSemanaLabels = data.map((x: any) => x.dia);
+        this.graficoSemanaMedias = data.map((x: any) => x.media);
+        if (this.graficosVisiveis) {
+          this.criarGraficoSemana(this.graficoSemanaLabels, this.graficoSemanaMedias);
+        }
+      }, () => {
+        this.erroCarregamento = 'Não foi possível carregar o gráfico semanal. Verifique sua conexão.';
       });
   }
 
   criarGraficoSemana(labels: any[], medias: any[]) {
+    const canvas = this.graficoSemanaCanvas?.nativeElement;
+    if (!canvas) return;
 
     const t = this.tema();
+    this.graficoSemana?.destroy();
 
-    this.graficoSemana = new Chart('graficoSemana', {
+    this.graficoSemana = new Chart(canvas, {
       type: 'line',
       data: {
         labels,
@@ -655,7 +726,11 @@ enviarMedicos() {
 }
 
 abrirModalPeriodo(acao: AcaoRelatorio) {
-  if (!this.cdPaciente || this.enviandoEmail) return;
+  if (!this.cdPaciente) {
+    this.erroCarregamento = 'Não foi possível identificar o paciente. Faça login novamente e tente outra vez.';
+    return;
+  }
+  if (this.enviandoEmail) return;
 
   this.acaoRelatorio = acao;
   this.dataInicial = '';
@@ -724,11 +799,28 @@ private processarRelatorio(
 
       if (acao === 'download') {
         try {
-          await Filesystem.writeFile({
-            path: `relatorio-bpm-${Date.now()}.pdf`,
-            data: pdfBase64,
-            directory: Directory.Documents
-          });
+          const nomeArquivo = `relatorio-bpm-${Date.now()}.pdf`;
+          if (Capacitor.isNativePlatform()) {
+            await Filesystem.writeFile({
+              path: nomeArquivo,
+              data: pdfBase64,
+              directory: Directory.Documents
+            });
+          } else {
+            const bytes = Uint8Array.from(atob(pdfBase64), caractere =>
+              caractere.charCodeAt(0)
+            );
+            const url = URL.createObjectURL(
+              new Blob([bytes], { type: 'application/pdf' })
+            );
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = nomeArquivo;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+          }
           alert('PDF salvo com sucesso!');
         } catch (err: unknown) {
           console.error('ERRO PDF:', err);
